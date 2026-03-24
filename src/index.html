@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ticket Barcode Generator</title>
+<script src="vendor/jsbarcode.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0e0e10;--surf:#18181b;--surf2:#222228;--surf3:#2a2a32;
+  --b1:rgba(255,255,255,0.07);--b2:rgba(255,255,255,0.13);--b3:rgba(255,255,255,0.22);
+  --tx:#f0efe8;--mu:#8a8a94;
+  --ac:#e8c97a;--ac2:#c9a84c;
+  --err:#e05252;--ok:#52c87a;
+  --r:9px;--rl:13px;
+}
+html{background:var(--bg);color:var(--tx);font-family:'Courier New',monospace;font-size:14px;line-height:1.55}
+body{min-height:100vh;display:flex;flex-direction:column}
+
+/* ── header ── */
+header{border-bottom:1px solid var(--b1);padding:.9rem 1.75rem;display:flex;align-items:center;gap:.85rem;position:sticky;top:0;z-index:20;background:var(--bg)}
+.logo{width:32px;height:32px;background:var(--ac);border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.logo svg{width:17px;height:17px}
+header h1{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+header p{font-size:10px;color:var(--mu);letter-spacing:.04em}
+
+/* ── layout ── */
+.wrap{display:flex;flex:1}
+.side{width:355px;flex-shrink:0;border-right:1px solid var(--b1);padding:1.25rem 1.1rem;display:flex;flex-direction:column;gap:1.1rem;overflow-y:auto;height:calc(100vh - 58px);position:sticky;top:58px}
+.main{flex:1;padding:1.5rem 1.75rem;overflow-y:auto;display:flex;flex-direction:column;gap:1.5rem}
+
+/* ── step blocks ── */
+.step{display:flex;flex-direction:column;gap:8px}
+.sh{display:flex;align-items:center;gap:7px;margin-bottom:1px}
+.sn{width:19px;height:19px;border-radius:50%;background:var(--ac);color:#000;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.st{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--mu);font-weight:700}
+.hint{font-size:10px;color:var(--mu);line-height:1.4}
+
+/* ── form elements ── */
+label{font-size:10px;color:var(--mu);display:block;margin-bottom:2px;letter-spacing:.03em}
+input[type=number],input[type=text],select{
+  width:100%;background:var(--surf2);border:1px solid var(--b2);
+  border-radius:var(--r);color:var(--tx);
+  font-family:'Courier New',monospace;font-size:12px;
+  padding:6px 9px;outline:none;transition:border-color .15s;-webkit-appearance:none
+}
+input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--ac)}
+select option{background:var(--surf2)}
+.fld{display:flex;flex-direction:column;gap:2px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+hr.div{border:none;border-top:1px solid var(--b1)}
+
+/* ── RGBA color widget ── */
+.rgba-widget{display:flex;flex-direction:column;gap:4px}
+.rgba-preview-row{display:flex;align-items:center;gap:7px}
+.rgba-swatch{width:32px;height:32px;border-radius:6px;border:1px solid var(--b3);flex-shrink:0;cursor:pointer;position:relative;overflow:hidden}
+.rgba-swatch-checker{position:absolute;inset:0;background-image:linear-gradient(45deg,#555 25%,transparent 25%),linear-gradient(-45deg,#555 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#555 75%),linear-gradient(-45deg,transparent 75%,#555 75%);background-size:8px 8px;background-position:0 0,0 4px,4px -4px,-4px 0}
+.rgba-swatch-color{position:absolute;inset:0}
+.rgba-swatch input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.rgba-hex-alpha{display:flex;gap:5px;flex:1}
+.rgba-hex-alpha input[type=text]{flex:1}
+.rgba-alpha-wrap{display:flex;align-items:center;gap:4px;flex:0 0 90px}
+.rgba-alpha-wrap span{font-size:10px;color:var(--mu);white-space:nowrap}
+.rgba-sliders{display:grid;grid-template-columns:14px 1fr 32px;align-items:center;gap:4px 7px}
+.rgba-sliders span{font-size:9px;color:var(--mu);text-align:right;letter-spacing:.04em}
+.rgba-sliders input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;background:var(--surf3);border-radius:2px;outline:none;cursor:pointer}
+.rgba-sliders input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--ac);border:none;cursor:pointer}
+.rgba-sliders input[type=number]{padding:4px 5px;font-size:10px;text-align:center}
+
+/* ── rotation buttons ── */
+.rot-group{display:flex;gap:5px}
+.rot-btn{flex:1;padding:6px 3px;background:var(--surf2);border:1px solid var(--b2);border-radius:var(--r);color:var(--mu);font-family:'Courier New',monospace;font-size:10px;cursor:pointer;text-align:center;transition:all .15s;user-select:none}
+.rot-btn:hover{border-color:var(--ac);color:var(--tx)}
+.rot-btn.active{background:var(--ac);border-color:var(--ac);color:#000;font-weight:700}
+
+/* ── toggle ── */
+.tog-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tog-lbl{font-size:10px;color:var(--mu)}
+.tog{position:relative;width:34px;height:19px;flex-shrink:0;cursor:pointer}
+.tog input{opacity:0;width:0;height:0;position:absolute}
+.tok{position:absolute;inset:0;background:var(--surf2);border:1px solid var(--b2);border-radius:19px;transition:background .2s}
+.tok::after{content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);width:11px;height:11px;border-radius:50%;background:var(--mu);transition:left .2s,background .2s}
+.tog input:checked+.tok{background:var(--ac);border-color:var(--ac2)}
+.tog input:checked+.tok::after{left:18px;background:#000}
+
+/* ── drop zone ── */
+.drop{border:1.5px dashed var(--b2);border-radius:var(--rl);padding:1.1rem .9rem;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;background:var(--surf)}
+.drop:hover{border-color:var(--ac);background:var(--surf2)}
+.drop.has{border-color:var(--ac);border-style:solid}
+.drop-icon{font-size:22px;color:var(--mu);margin-bottom:5px;line-height:1}
+.drop-lbl{font-size:10px;color:var(--mu)}
+.drop-lbl strong{color:var(--ac)}
+
+/* ── id preview ── */
+.idprev{background:var(--surf2);border:1px solid var(--b1);border-radius:var(--r);padding:6px 9px;font-size:10px;color:var(--ac);letter-spacing:.05em}
+
+/* ── generate button ── */
+.btn-gen{width:100%;padding:11px;background:var(--ac);color:#000;border:none;border-radius:var(--r);font-family:'Courier New',monospace;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;transition:background .15s,opacity .15s;margin-top:3px}
+.btn-gen:hover:not(:disabled){background:var(--ac2)}
+.btn-gen:disabled{opacity:.3;cursor:default}
+.gstatus{font-size:10px;color:var(--mu);text-align:center;min-height:15px;margin-top:3px}
+.gstatus.ok{color:var(--ok)}.gstatus.err{color:var(--err)}
+.prog-wrap{height:3px;background:var(--surf2);border-radius:2px;overflow:hidden;margin:5px 0 0}
+.prog{height:3px;background:var(--ac);border-radius:2px;width:0%;transition:width .1s}
+
+/* ── content panels ── */
+.panel{background:var(--surf);border:1px solid var(--b1);border-radius:var(--rl);padding:1.1rem}
+.panel h3{font-size:9px;letter-spacing:.11em;text-transform:uppercase;color:var(--mu);margin-bottom:.85rem}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9rem;color:var(--mu);font-size:11px;text-align:center;padding:3rem 1.5rem}
+.eicon{width:56px;height:56px;border:1.5px dashed var(--b2);border-radius:var(--rl);display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--b3);margin-bottom:.4rem}
+
+/* ── live preview ── */
+#lpCanvas{display:block;border-radius:5px;border:1px solid var(--b1);max-width:100%;image-rendering:high-quality}
+.lpNote{font-size:9px;color:var(--mu);margin-top:6px}
+
+/* ── output sheets ── */
+.sheets{display:flex;flex-wrap:wrap;gap:.9rem}
+.si{display:flex;flex-direction:column;gap:5px;align-items:center}
+.si span{font-size:9px;color:var(--mu)}
+.scw{border:1px solid var(--b2);border-radius:5px;overflow:hidden;background:#fff}
+.dllinks{display:flex;flex-wrap:wrap;gap:7px;margin-top:.9rem}
+.dlbtn{display:inline-flex;align-items:center;gap:4px;background:var(--surf2);border:1px solid var(--b2);border-radius:var(--r);padding:5px 11px;font-size:10px;color:var(--tx);text-decoration:none;font-family:'Courier New',monospace;letter-spacing:.04em;transition:border-color .15s,color .15s;cursor:pointer}
+.dlbtn:hover{border-color:var(--ac);color:var(--ac)}
+.dlbtn-ic{color:var(--ac)}
+.out-hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;margin-bottom:.9rem}
+.out-meta{font-size:10px;color:var(--ok)}
+
+@media(max-width:760px){
+  .wrap{flex-direction:column}
+  .side{width:100%;height:auto;position:static;border-right:none;border-bottom:1px solid var(--b1)}
+  .main{padding:1.1rem .9rem}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="4" width="2" height="12" fill="#000"/><rect x="5" y="4" width="1" height="12" fill="#000"/><rect x="7" y="4" width="3" height="12" fill="#000"/><rect x="11" y="4" width="1" height="12" fill="#000"/><rect x="13" y="4" width="2" height="12" fill="#000"/><rect x="16" y="4" width="2" height="12" fill="#000"/></svg>
+  </div>
+  <div>
+    <h1>Ticket Barcode Generator</h1>
+    <p>Code 128 &middot; all dimensions in inches &middot; 300 DPI native output</p>
+  </div>
+</header>
+
+<div class="wrap">
+<aside class="side">
+
+  <!-- 1. Image -->
+  <div class="step">
+    <div class="sh"><div class="sn">1</div><div class="st">Ticket image</div></div>
+    <div class="drop" id="dropZone" onclick="document.getElementById('fi').click()">
+      <div class="drop-icon">&#8853;</div>
+      <div class="drop-lbl" id="dropLbl"><strong>Click to upload</strong> or drag &amp; drop<br>PNG / JPG ticket template</div>
+    </div>
+    <input type="file" id="fi" accept="image/*" style="display:none">
+  </div>
+
+  <hr class="div">
+
+  <!-- 2. Ticket dims -->
+  <div class="step">
+    <div class="sh"><div class="sn">2</div><div class="st">Ticket size</div></div>
+    <div class="g2">
+      <div class="fld"><label>Width (in)</label><input type="number" id="tW" value="5.75" min="0.1" step="0.01"></div>
+      <div class="fld"><label>Height (in)</label><input type="number" id="tH" value="2.0" min="0.1" step="0.01"></div>
+    </div>
+  </div>
+
+  <hr class="div">
+
+  <!-- 3. Barcode box -->
+  <div class="step">
+    <div class="sh"><div class="sn">3</div><div class="st">Barcode box (inches on ticket)</div></div>
+    <p class="hint">Position &amp; size of the barcode on the ticket, in inches from the top-left corner. See live preview &rarr;</p>
+    <div class="g2">
+      <div class="fld"><label>X from left (in)</label><input type="number" id="bX" value="0.15" min="0" step="0.01"></div>
+      <div class="fld"><label>Y from top (in)</label><input type="number" id="bY" value="0.1" min="0" step="0.01"></div>
+      <div class="fld"><label>Width (in)</label><input type="number" id="bW" value="2.0" min="0.05" step="0.01"></div>
+      <div class="fld"><label>Height (in)</label><input type="number" id="bH" value="0.6" min="0.05" step="0.01"></div>
+    </div>
+  </div>
+
+  <hr class="div">
+
+  <!-- 4. Barcode style -->
+  <div class="step">
+    <div class="sh"><div class="sn">4</div><div class="st">Barcode style</div></div>
+
+    <label>Bar color (RGBA)</label>
+    <div class="rgba-widget" id="fgWidget"></div>
+
+    <label style="margin-top:6px">Background color (RGBA)</label>
+    <div class="rgba-widget" id="bgWidget"></div>
+
+    <div class="fld" style="margin-top:6px">
+      <label>Rotation</label>
+      <div class="rot-group" id="rotGroup">
+        <div class="rot-btn active" data-deg="0">0&deg;</div>
+        <div class="rot-btn" data-deg="90">90&deg;</div>
+        <div class="rot-btn" data-deg="180">180&deg;</div>
+        <div class="rot-btn" data-deg="270">270&deg;</div>
+      </div>
+    </div>
+
+    <div class="tog-row" style="margin-top:6px">
+      <span class="tog-lbl">Show ID text below barcode</span>
+      <label class="tog"><input type="checkbox" id="showTxt" checked><div class="tok"></div></label>
+    </div>
+  </div>
+
+  <hr class="div">
+
+  <!-- 5. IDs -->
+  <div class="step">
+    <div class="sh"><div class="sn">5</div><div class="st">Ticket IDs</div></div>
+    <div class="g3">
+      <div class="fld"><label>Group #</label><input type="number" id="grp" value="1" min="0" max="999"></div>
+      <div class="fld"><label>Start #</label><input type="number" id="startN" value="1" min="1"></div>
+      <div class="fld"><label>Count</label><input type="number" id="cnt" value="10" min="1" max="9999"></div>
+    </div>
+    <div class="idprev" id="idprev">001 00001 &rarr; 001 00010</div>
+  </div>
+
+  <hr class="div">
+
+  <!-- 6. Page -->
+  <div class="step">
+    <div class="sh"><div class="sn">6</div><div class="st">Print page</div></div>
+    <div class="g2">
+      <div class="fld">
+        <label>Page size</label>
+        <select id="pgSz">
+          <option value="8.5x11">Letter 8.5&times;11"</option>
+          <option value="11x17">Tabloid 11&times;17"</option>
+          <option value="8.27x11.69">A4 8.27&times;11.69"</option>
+          <option value="11.69x16.54">A3 11.69&times;16.54"</option>
+          <option value="custom">Custom&hellip;</option>
+        </select>
+      </div>
+      <div class="fld"><label>Margin (in)</label><input type="number" id="mgn" value="0.25" min="0" max="2" step="0.01"></div>
+    </div>
+    <div class="g2" id="custPg" style="display:none;margin-top:5px">
+      <div class="fld"><label>Page width (in)</label><input type="number" id="pgW" value="8.5" min="1" step="0.01"></div>
+      <div class="fld"><label>Page height (in)</label><input type="number" id="pgH" value="11" min="1" step="0.01"></div>
+    </div>
+    <div class="g2" style="margin-top:5px">
+      <div class="fld"><label>Horiz. gutter (in)</label><input type="number" id="gutH" value="0" min="0" step="0.01"></div>
+      <div class="fld"><label>Vert. gutter (in)</label><input type="number" id="gutV" value="0" min="0" step="0.01"></div>
+    </div>
+  </div>
+
+  <hr class="div">
+
+  <div>
+    <button class="btn-gen" id="genBtn" onclick="generate()" disabled>Generate print sheets</button>
+    <div class="prog-wrap" id="progWrap" style="display:none"><div class="prog" id="prog"></div></div>
+    <div class="gstatus" id="gstatus">Upload a ticket image to begin</div>
+  </div>
+
+</aside>
+
+<main class="main">
+
+  <div class="empty" id="emptyState">
+    <div class="eicon">&#9638;</div>
+    <div>
+      <div style="font-size:12px;color:var(--tx);margin-bottom:3px">No preview yet</div>
+      Upload a ticket image to see the live barcode preview
+    </div>
+  </div>
+
+  <!-- Live preview -->
+  <div class="panel" id="lpPanel" style="display:none">
+    <h3>Live preview &mdash; <span id="lpId" style="color:var(--ac);text-transform:none;letter-spacing:0">001 00001</span></h3>
+    <canvas id="lpCanvas"></canvas>
+    <p class="lpNote" id="lpNote"></p>
+  </div>
+
+  <!-- Output -->
+  <div class="panel" id="outPanel" style="display:none">
+    <div class="out-hdr">
+      <h3>Output sheets</h3>
+      <div class="out-meta" id="outMeta"></div>
+    </div>
+    <div class="sheets" id="sheets"></div>
+    <div class="dllinks" id="dllinks"></div>
+    <div style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid var(--b1)">
+      <button class="dlbtn" id="pdfBtn" onclick="downloadPDF()" style="background:var(--surf3);border-color:var(--ac);color:var(--ac);font-weight:700;padding:7px 16px">
+        <span class="dlbtn-ic">&#8595;</span> Download all pages as PDF
+      </button>
+      <div style="font-size:9px;color:var(--mu);margin-top:5px" id="pdfStatus"></div>
+    </div>
+  </div>
+
+</main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let ticketImg=null, barcodeDeg=0;
+const DPI=300;
+
+/* ─── pad helpers ─── */
+const padG=n=>String(Math.max(0,Math.floor(Number(n)||0))).padStart(3,'0');
+const padN=n=>String(Math.max(1,Math.floor(Number(n)||1))).padStart(5,'0');
+const in2px=(i,d=DPI)=>Math.round(i*d);
+const previewId=()=>`${padG($('grp').value)} ${padN($('startN').value)}`;
+
+/* ─── RGBA widget factory ─── */
+function makeRgbaWidget(container, initR, initG, initB, initA, onChange){
+  let r=initR,g=initG,b=initB,a=initA;
+  function toHex(v){return v.toString(16).padStart(2,'0')}
+  function hexStr(){return `#${toHex(r)}${toHex(g)}${toHex(b)}`}
+  function rgbaStr(){return `rgba(${r},${g},${b},${(a/255).toFixed(3)})`}
+  function alphaPercent(){return Math.round(a/255*100)}
+
+  container.innerHTML=`
+    <div class="rgba-preview-row">
+      <div class="rgba-swatch" title="Click to pick color">
+        <div class="rgba-swatch-checker"></div>
+        <div class="rgba-swatch-color" id="${container.id}_sc"></div>
+        <input type="color" id="${container.id}_cp" value="${hexStr()}">
+      </div>
+      <div class="rgba-hex-alpha">
+        <div class="fld" style="flex:1"><label>Hex</label><input type="text" id="${container.id}_hex" value="${hexStr()}" maxlength="7"></div>
+        <div class="fld" style="flex:0 0 68px"><label>Alpha %</label><input type="number" id="${container.id}_apct" value="${alphaPercent()}" min="0" max="100"></div>
+      </div>
+    </div>
+    <div class="rgba-sliders">
+      <span>R</span><input type="range" id="${container.id}_r" min="0" max="255" value="${r}"><input type="number" id="${container.id}_rn" min="0" max="255" value="${r}">
+      <span>G</span><input type="range" id="${container.id}_g" min="0" max="255" value="${g}"><input type="number" id="${container.id}_gn" min="0" max="255" value="${g}">
+      <span>B</span><input type="range" id="${container.id}_b" min="0" max="255" value="${b}"><input type="number" id="${container.id}_bn" min="0" max="255" value="${b}">
+      <span>A</span><input type="range" id="${container.id}_a" min="0" max="255" value="${a}"><input type="number" id="${container.id}_an" min="0" max="255" value="${a}">
+    </div>`;
+
+  function refresh(){
+    const hex=hexStr();
+    $(`${container.id}_sc`).style.background=rgbaStr();
+    $(`${container.id}_cp`).value=hex;
+    $(`${container.id}_hex`).value=hex;
+    $(`${container.id}_apct`).value=alphaPercent();
+    ['r','g','b','a'].forEach(ch=>{
+      const val=ch==='r'?r:ch==='g'?g:ch==='b'?b:a;
+      $(`${container.id}_${ch}`).value=val;
+      $(`${container.id}_${ch}n`).value=val;
+    });
+    onChange(rgbaStr());
+  }
+
+  function setFromHex(h){
+    const m=h.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    if(m){r=parseInt(m[1],16);g=parseInt(m[2],16);b=parseInt(m[3],16);refresh();}
+  }
+
+  $(`${container.id}_cp`).addEventListener('input',e=>{setFromHex(e.target.value)});
+  $(`${container.id}_hex`).addEventListener('input',e=>{if(/^#[0-9a-f]{6}$/i.test(e.target.value))setFromHex(e.target.value)});
+  $(`${container.id}_apct`).addEventListener('input',e=>{a=Math.round(Math.min(100,Math.max(0,parseFloat(e.target.value)||0))/100*255);refresh()});
+
+  ['r','g','b','a'].forEach(ch=>{
+    const set=v=>{if(ch==='r')r=v;else if(ch==='g')g=v;else if(ch==='b')b=v;else a=v;};
+    $(`${container.id}_${ch}`).addEventListener('input',e=>{set(parseInt(e.target.value));refresh()});
+    $(`${container.id}_${ch}n`).addEventListener('input',e=>{set(Math.min(255,Math.max(0,parseInt(e.target.value)||0)));refresh()});
+  });
+
+  refresh();
+  return {getRgba:()=>rgbaStr(), getHex:()=>hexStr(), getAlpha:()=>a};
+}
+
+/* ─── debounce live preview ─── */
+let lpTimer=null;
+function debounceLp(){ clearTimeout(lpTimer); lpTimer=setTimeout(updateLivePreview, 80); }
+
+/* ─── init RGBA widgets ─── */
+let fgRgba='rgba(0,0,0,1)', bgRgba='rgba(255,255,255,1)';
+const fgW=makeRgbaWidget($('fgWidget'), 0,0,0,255, v=>{fgRgba=v;debounceLp()});
+const bgW=makeRgbaWidget($('bgWidget'), 255,255,255,255, v=>{bgRgba=v;debounceLp()});
+
+/* ─── rotation ─── */
+document.querySelectorAll('.rot-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.rot-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    barcodeDeg=parseInt(btn.dataset.deg);
+    debounceLp();
+  });
+});
+
+/* ─── toggles & inputs ─── */
+$('showTxt').addEventListener('change',debounceLp);
+$('pgSz').addEventListener('change',()=>{ $('custPg').style.display=$('pgSz').value==='custom'?'grid':'none'; });
+['tW','tH','bX','bY','bW','bH'].forEach(id=>$(id).addEventListener('input',debounceLp));
+['grp','startN','cnt'].forEach(id=>$(id).addEventListener('input',()=>{updateIdPrev();debounceLp()}));
+
+/* ─── file upload ─── */
+$('fi').addEventListener('change',e=>{ const f=e.target.files[0]; if(f) loadImg(f); });
+const dz=$('dropZone');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.style.borderColor='var(--ac)'});
+dz.addEventListener('dragleave',()=>{dz.style.borderColor=''});
+dz.addEventListener('drop',e=>{e.preventDefault();dz.style.borderColor='';const f=e.dataTransfer.files[0];if(f)loadImg(f)});
+
+function loadImg(file){
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    const img=new Image();
+    img.onload=()=>{
+      ticketImg=img;
+      $('dropLbl').innerHTML=`<strong style="color:var(--ok)">&#10003; ${file.name}</strong><br><span style="color:var(--mu)">${img.width}&times;${img.height}px</span>`;
+      dz.classList.add('has');
+      $('genBtn').disabled=false;
+      $('gstatus').textContent='Ready'; $('gstatus').className='gstatus ok';
+      $('emptyState').style.display='none';
+      $('lpPanel').style.display='block';
+      updateLivePreview();
+    };
+    img.src=ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+/* ─── ID preview ─── */
+function updateIdPrev(){
+  const g=padG($('grp').value), s=parseInt($('startN').value)||1, c=parseInt($('cnt').value)||1;
+  $('idprev').textContent=`${g} ${padN(s)} \u2192 ${g} ${padN(s+c-1)}`;
+  $('lpId').textContent=previewId();
+}
+
+/* ─── Build the barcode at EXACT pixel size, filling the box ─── */
+function makeBarcodeCanvas(text, wPx, hPx, fg, bg, deg, showTxt){
+  /* For rotated barcodes, swap natural dims so the barcode renders horizontal
+     then gets rotated into the wPx x hPx box */
+  const swapped=(deg===90||deg===270);
+  const natW=swapped?hPx:wPx;
+  const natH=swapped?wPx:hPx;
+
+  /* Render at 3x internally for crisp bars */
+  const SC=3;
+  const rW=natW*SC, rH=natH*SC;
+
+  const modules=estimateCode128Modules(text);
+  const barW=Math.max(1, rW/modules);
+
+  /* Font proportional to height; never below 14 at render scale */
+  const fs=showTxt ? Math.max(14, Math.round(rH*0.15)) : 0;
+  const tm=showTxt ? 2 : 0;
+  const barH=showTxt ? Math.max(10, rH - fs - tm - 4) : rH - 4;
+
+  const probe=document.createElement('canvas');
+  probe.width=rW; probe.height=rH;
+  try {
+    JsBarcode(probe, text, {
+      format:'CODE128', width:barW, height:barH,
+      displayValue:showTxt, fontSize:fs, margin:0, textMargin:tm,
+      background:bg, lineColor:fg, font:'monospace', textAlign:'center'
+    });
+  } catch(e){ console.warn('JsBarcode',e); }
+
+  /* Downscale to natW x natH */
+  const crisp=document.createElement('canvas');
+  crisp.width=natW; crisp.height=natH;
+  const cx=crisp.getContext('2d');
+  cx.imageSmoothingEnabled=true; cx.imageSmoothingQuality='high';
+  cx.fillStyle=bg; cx.fillRect(0,0,natW,natH);
+  cx.drawImage(probe,0,0,natW,natH);
+
+  if(deg===0) return crisp;
+
+  /* Rotate crisp into the final wPx x hPx canvas */
+  const out=document.createElement('canvas');
+  out.width=wPx; out.height=hPx;
+  const oc=out.getContext('2d');
+  oc.imageSmoothingEnabled=true; oc.imageSmoothingQuality='high';
+  oc.fillStyle=bg; oc.fillRect(0,0,wPx,hPx);
+  oc.translate(wPx/2, hPx/2);
+  oc.rotate(deg*Math.PI/180);
+  oc.drawImage(crisp, -natW/2, -natH/2);
+  return out;
+}
+
+/* Estimate CODE128B module count */
+function estimateCode128Modules(text){
+  return 11 + text.length*11 + 11 + 13;
+}
+
+/* ─── Live preview ─── */
+function updateLivePreview(){
+  if(!ticketImg) return;
+  const cv=$('lpCanvas');
+  const panel=$('lpPanel');
+  const maxW=Math.max(200, panel.clientWidth-30);
+  const maxH=480;
+
+  /* Ticket inch dims — these define the true aspect ratio of the output ticket */
+  const tWin=parseFloat($('tW').value)||5.75;
+  const tHin=parseFloat($('tH').value)||2.0;
+  const ticketAR=tWin/tHin;
+
+  /* Size the preview canvas to match the ticket’s INCH aspect ratio exactly,
+     fitting within maxW×maxH. This mirrors how generate() draws the ticket:
+     stretched/squished to tWpx×tHpx regardless of the source image pixel dims. */
+  let cvW, cvH;
+  if(maxW/ticketAR <= maxH){ cvW=maxW; cvH=Math.round(maxW/ticketAR); }
+  else { cvH=maxH; cvW=Math.round(maxH*ticketAR); }
+  cv.width=cvW; cv.height=cvH;
+
+  const ctx=cv.getContext('2d');
+  ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high';
+  ctx.clearRect(0,0,cvW,cvH);
+  /* Draw ticket image stretched to exactly fill the inch-correct canvas,
+     identical to how generate() does ctx.drawImage(ticketImg, tx, ty, tWpx, tHpx) */
+  ctx.drawImage(ticketImg, 0, 0, cvW, cvH);
+
+  /* px-per-inch on preview canvas — X and Y are now the same since canvas
+     is already the correct aspect ratio */
+  const ppi=cvW/tWin; /* = cvH/tHin */
+
+  const bxP=parseFloat($('bX').value)||0;
+  const byP=parseFloat($('bY').value)||0;
+  const bwP=Math.max(0.05, parseFloat($('bW').value)||2);
+  const bhP=Math.max(0.05, parseFloat($('bH').value)||0.6);
+  const bxPx=Math.round(bxP*ppi), byPx=Math.round(byP*ppi);
+  const bwPx=Math.max(4, Math.round(bwP*ppi));
+  const bhPx=Math.max(4, Math.round(bhP*ppi));
+
+  const id=previewId();
+  const showTxt=$('showTxt').checked;
+
+  /* Render barcode at TRUE 300-DPI output size so proportions are correct,
+     then draw it scaled down into the preview box. */
+  const bcOutW=in2px(bwP), bcOutH=in2px(bhP);
+  const bc=makeBarcodeCanvas(id, bcOutW, bcOutH, fgRgba, bgRgba, barcodeDeg, showTxt);
+  ctx.drawImage(bc, bxPx, byPx, bwPx, bhPx);
+
+  /* Dashed outline */
+  ctx.save();
+  ctx.strokeStyle='rgba(232,201,122,0.85)';
+  ctx.lineWidth=1.5;
+  ctx.setLineDash([5,3]);
+  ctx.strokeRect(bxPx, byPx, bwPx, bhPx);
+  ctx.restore();
+
+  const pct=(cvW/in2px(tWin)*100).toFixed(0);
+  $('lpNote').textContent=
+    `box: x=${bxP}" y=${byP}" w=${bwP}" h=${bhP}"  ·  rotation: ${barcodeDeg}°  ·  preview at ${pct}% of print size`;
+}
+
+/* ─── Page dims ─── */
+function getPageDims(){
+  const sel=$('pgSz').value;
+  if(sel==='custom') return [parseFloat($('pgW').value)||8.5, parseFloat($('pgH').value)||11];
+  return sel.split('x').map(Number);
+}
+
+/* ─── Generate ─── */
+async function generate(){
+  if(!ticketImg) return;
+  $('genBtn').disabled=true;
+  $('gstatus').textContent='Generating\u2026'; $('gstatus').className='gstatus';
+  $('progWrap').style.display='block'; $('prog').style.width='0%';
+  await new Promise(r=>setTimeout(r,30));
+
+  const tWin=parseFloat($('tW').value)||5.75;
+  const tHin=parseFloat($('tH').value)||2.0;
+  const [pgWin,pgHin]=getPageDims();
+  const mgnIn=parseFloat($('mgn').value)||0;
+  const group=padG($('grp').value);
+  const startNum=parseInt($('startN').value)||1;
+  const count=parseInt($('cnt').value)||1;
+  const showTxt=$('showTxt').checked;
+
+  const gutHin=Math.max(0,parseFloat($('gutH').value)||0);
+  const gutVin=Math.max(0,parseFloat($('gutV').value)||0);
+
+  const pgWpx=in2px(pgWin), pgHpx=in2px(pgHin);
+  const mgnPx=in2px(mgnIn);
+  const gutHpx=in2px(gutHin), gutVpx=in2px(gutVin);
+  const tWpx=in2px(tWin), tHpx=in2px(tHin);
+  const usW=pgWpx-2*mgnPx, usH=pgHpx-2*mgnPx;
+  // cols: how many tickets fit with gutters between them
+  const cols=Math.max(1,Math.floor((usW+gutHpx)/(tWpx+gutHpx)));
+  const rows=Math.max(1,Math.floor((usH+gutVpx)/(tHpx+gutVpx)));
+  const perPage=cols*rows, pages=Math.ceil(count/perPage);
+
+  /* Barcode box in output pixels at 300 DPI */
+  const bxIn=parseFloat($('bX').value)||0;
+  const byIn=parseFloat($('bY').value)||0;
+  const bwIn=Math.max(0.05,parseFloat($('bW').value)||2);
+  const bhIn=Math.max(0.05,parseFloat($('bH').value)||0.6);
+  const bxPx=in2px(bxIn), byPx=in2px(byIn);
+  const bwPx=in2px(bwIn), bhPx=in2px(bhIn);
+
+  const sheetsEl=$('sheets'), dlEl=$('dllinks');
+  sheetsEl.innerHTML=''; dlEl.innerHTML='';
+  let idx=0;
+  const allCanvases=[];
+
+  for(let p=0;p<pages;p++){
+    $('prog').style.width=Math.round((p/pages)*90)+'%';
+    await new Promise(r=>setTimeout(r,0));
+
+    const canvas=document.createElement('canvas');
+    canvas.width=pgWpx; canvas.height=pgHpx;
+    const ctx=canvas.getContext('2d');
+    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high';
+    ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,pgWpx,pgHpx);
+
+    for(let r2=0;r2<rows&&idx<count;r2++){
+      for(let c=0;c<cols&&idx<count;c++){
+        const tx=mgnPx+c*(tWpx+gutHpx), ty=mgnPx+r2*(tHpx+gutVpx);
+        /* Draw ticket image at full 300 DPI resolution */
+        ctx.drawImage(ticketImg, tx, ty, tWpx, tHpx);
+        const id=`${group} ${padN(startNum+idx)}`;
+        /* Barcode rendered natively at the exact output pixel size — no upscaling */
+        const bc=makeBarcodeCanvas(id, bwPx, bhPx, fgRgba, bgRgba, barcodeDeg, showTxt);
+        ctx.drawImage(bc, tx+bxPx, ty+byPx, bwPx, bhPx);
+        idx++;
+      }
+    }
+    allCanvases.push(canvas);
+
+    /* Thumbnail preview (max 280px wide) */
+    const PW=280, sc=PW/canvas.width;
+    const pc=document.createElement('canvas');
+    pc.width=PW; pc.height=Math.round(canvas.height*sc);
+    const pctx=pc.getContext('2d');
+    pctx.imageSmoothingEnabled=true; pctx.imageSmoothingQuality='high';
+    pctx.drawImage(canvas,0,0,pc.width,pc.height);
+    const si=document.createElement('div'); si.className='si';
+    const scw=document.createElement('div'); scw.className='scw'; scw.appendChild(pc);
+    const lbl=document.createElement('span'); lbl.textContent=`Page ${p+1} of ${pages}`;
+    si.appendChild(scw); si.appendChild(lbl); sheetsEl.appendChild(si);
+  }
+
+  _lastCanvases=allCanvases;
+  _lastGroup=group;
+  _lastPageDims=[pgWin,pgHin];
+
+  allCanvases.forEach((c,i)=>{
+    const fname=`tickets_p${i+1}of${pages}_grp${group}.png`;
+    const btn=document.createElement('button'); btn.className='dlbtn';
+    btn.innerHTML=`<span class="dlbtn-ic">\u2193</span> Page ${i+1} of ${pages}`;
+    btn.title=fname;
+    btn.addEventListener('click', async ()=>{
+      const dataUrl=c.toDataURL('image/png',1.0);
+      if(window.electronAPI){
+        const res=await window.electronAPI.savePng(dataUrl, fname);
+        if(res.saved && res.filePath){
+          btn.innerHTML=`<span class="dlbtn-ic">\u2713</span> Saved`;
+          setTimeout(()=>{ btn.innerHTML=`<span class="dlbtn-ic">\u2193</span> Page ${i+1} of ${pages}`; },2000);
+        }
+      } else {
+        const a=document.createElement('a');
+        a.download=fname; a.href=dataUrl; a.click();
+      }
+    });
+    dlEl.appendChild(btn);
+  });
+
+  $('outMeta').textContent=`${count} ticket${count>1?'s':''} \u00b7 ${pages} page${pages>1?'s':''} \u00b7 ${cols}\u00d7${rows} per page \u00b7 300 DPI`;
+  $('outPanel').style.display='block';
+  $('prog').style.width='100%';
+  setTimeout(()=>{ $('progWrap').style.display='none'; },500);
+  $('gstatus').textContent=`Done \u2014 ${count} ticket${count>1?'s':''}, ${pages} page${pages>1?'s':''}`;
+  $('gstatus').className='gstatus ok';
+  $('genBtn').disabled=false;
+  $('outPanel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+/* ─── PDF download ─── */
+let _lastCanvases=[], _lastGroup='', _lastPageDims=[8.5,11];
+
+async function downloadPDF(){
+  if(!_lastCanvases.length){ alert('Generate sheets first.'); return; }
+  const btn=$('pdfBtn');
+  btn.textContent='Building PDF…'; btn.style.opacity='0.5';
+  $('pdfStatus').textContent='';
+  await new Promise(r=>setTimeout(r,30));
+  try {
+    const [pgWin,pgHin]=_lastPageDims;
+    const {jsPDF}=window.jspdf;
+    const doc=new jsPDF({
+      orientation: pgWin>pgHin?'landscape':'portrait',
+      unit:'in',
+      format:[pgWin,pgHin],
+      compress:true
+    });
+    for(let i=0;i<_lastCanvases.length;i++){
+      if(i>0) doc.addPage([pgWin,pgHin], pgWin>pgHin?'landscape':'portrait');
+      const dataUrl=_lastCanvases[i].toDataURL('image/jpeg',0.97);
+      doc.addImage(dataUrl,'JPEG',0,0,pgWin,pgHin,undefined,'FAST');
+      $('pdfStatus').textContent=`Adding page ${i+1} of ${_lastCanvases.length}…`;
+      await new Promise(r=>setTimeout(r,0));
+    }
+    const pdfName=`tickets_grp${_lastGroup}_${_lastCanvases.length}pg.pdf`;
+    if(window.electronAPI){
+      const pdfDataUrl=doc.output('datauristring');
+      const res=await window.electronAPI.savePdf(pdfDataUrl, pdfName);
+      if(res.saved){
+        $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
+        if(res.filePath) window.electronAPI.showInFolder(res.filePath);
+      } else if(res.error){
+        $('pdfStatus').textContent='Save failed: '+res.error;
+      }
+    } else {
+      doc.save(pdfName);
+      $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
+    }
+  } catch(e){
+    $('pdfStatus').textContent='PDF error: '+e.message;
+    console.error(e);
+  }
+  btn.innerHTML='<span class="dlbtn-ic">↓</span> Download all pages as PDF';
+  btn.style.opacity='';
+}
+
+/* ─── init ─── */
+updateIdPrev();
+</script>
+
+<script>
+/* ── Electron integration ── */
+(function(){
+  if (typeof window.electronAPI === 'undefined') return;
+
+  /* macOS: indent header for traffic-light buttons + make it draggable */
+  if (window.electronAPI.platform === 'darwin') {
+    const hdr = document.querySelector('header');
+    if (hdr) {
+      hdr.style.paddingLeft = '80px';
+      hdr.style.webkitAppRegion = 'drag';
+      hdr.querySelectorAll('button,input,select,a,label').forEach(el => {
+        el.style.webkitAppRegion = 'no-drag';
+      });
+    }
+  }
+
+  /* File > Generate Sheets menu shortcut */
+  window.electronAPI.onMenuGenerate(() => {
+    const btn = document.getElementById('genBtn');
+    if (btn && !btn.disabled) btn.click();
+  });
+
+  /* Show version in header subtitle */
+  window.electronAPI.getVersion().then(v => {
+    const sub = document.querySelector('header p');
+    if (sub) sub.textContent += '  ·  v' + v;
+  });
+})();
+</script>
+</body>
+</html>
