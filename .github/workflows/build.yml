@@ -6,12 +6,9 @@ env:
 on:
   push:
     tags:
-      - 'v*'          # triggers on git tags like v1.0.0, v1.2.3
-  workflow_dispatch:  # also allows manual trigger from GitHub UI
+      - 'v*'
+  workflow_dispatch:
 
-# Grant the release job permission to create GitHub Releases.
-# You also need to enable this in your repo:
-#   Settings → Actions → General → Workflow permissions → Read and write
 permissions:
   contents: write
 
@@ -47,7 +44,6 @@ jobs:
       - name: Download vendor libraries
         run: node install.js
 
-      # Linux needs some extra libs for Electron
       - name: Install Linux build deps
         if: runner.os == 'Linux'
         run: |
@@ -55,40 +51,85 @@ jobs:
           sudo apt-get install -y \
             libnss3-dev libatk-bridge2.0-dev libdrm-dev \
             libxkbcommon-dev libgbm-dev libasound2-dev \
-            libgtk-3-dev libxss1 libgconf-2-4 \
+            libgtk-3-dev libxss1 \
             rpm fakeroot dpkg
 
-      - name: Build (macOS)
+      # ── macOS: build .app dirs first, ad-hoc sign, then package into DMG ──
+      - name: Build macOS app (unpacked)
         if: runner.os == 'macOS'
-        run: npm run build:mac
+        run: npx electron-builder --mac dir --x64 --arm64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Ad-hoc sign macOS .app bundles
+        if: runner.os == 'macOS'
+        run: |
+          for app_dir in dist/mac dist/mac-arm64; do
+            APP=$(find "$app_dir" -maxdepth 1 -name "*.app" 2>/dev/null | head -1)
+            if [ -n "$APP" ]; then
+              echo "Signing $APP..."
+              xattr -cr "$APP" 2>/dev/null || true
+              codesign --force --deep --sign - "$APP"
+              codesign -v "$APP" && echo "Signed OK: $APP"
+            fi
+          done
+
+      - name: Package macOS DMGs (from signed apps)
+        if: runner.os == 'macOS'
+        run: |
+          if [ -d dist/mac ]; then
+            npx electron-builder --mac dmg --x64 --prepackaged dist/mac --publish never
+          fi
+          if [ -d dist/mac-arm64 ]; then
+            npx electron-builder --mac dmg --arm64 --prepackaged dist/mac-arm64 --publish never
+          fi
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      # ── Windows ────────────────────────────────────────────────────────────
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: npm run build:win
         env:
-          WIN_CSC_LINK: ""
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      # ── Linux ──────────────────────────────────────────────────────────────
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: npm run build:linux
 
-      - name: Upload artifacts
+      # ── Upload only final installer files, nothing else ───────────────────
+      - name: Upload artifacts (macOS)
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.name }}
+          name: dist-macOS
+          path: dist/*.dmg
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload artifacts (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-Windows
           path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
+            dist/*Setup*.exe
+            dist/*Portable*.exe
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload artifacts (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-Linux
+          path: |
             dist/*.AppImage
             dist/*.deb
           if-no-files-found: warn
           retention-days: 30
 
-  # Optional: create a GitHub Release and attach all files when a tag is pushed
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -109,9 +150,6 @@ jobs:
             --exclude "node_modules/*" \
             --exclude "dist/*" \
             --exclude "src/vendor/*"
-          tar --exclude=".git" --exclude="node_modules" --exclude="dist" \
-            --exclude="src/vendor" \
-            -czf "artifacts/ticket-barcode-generator-${VERSION}-source.tar.gz" .
         shell: bash
 
       - name: Download all build artifacts
