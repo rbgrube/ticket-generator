@@ -1,10 +1,19 @@
 name: Build & Release
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 on:
   push:
     tags:
       - 'v*'          # triggers on git tags like v1.0.0, v1.2.3
   workflow_dispatch:  # also allows manual trigger from GitHub UI
+
+# Grant the release job permission to create GitHub Releases.
+# You also need to enable this in your repo:
+#   Settings → Actions → General → Workflow permissions → Read and write
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -29,7 +38,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -43,26 +52,28 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libnss3-dev libatk-bridge2.0-dev libdrm-dev \
-            libxkbcommon-dev libgbm-dev libasound2-dev
+          sudo apt-get install -y \
+            libnss3-dev libatk-bridge2.0-dev libdrm-dev \
+            libxkbcommon-dev libgbm-dev libasound2-dev \
+            libgtk-3-dev libxss1 libgconf-2-4 \
+            rpm fakeroot dpkg
 
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: npm run build:mac
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: npm run build:win
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIN_CSC_LINK: ""
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: npm run build:linux
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
