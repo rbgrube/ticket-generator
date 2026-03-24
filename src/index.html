@@ -458,7 +458,7 @@ function makeBarcodeCanvas(text, wPx, hPx, fg, bg, deg, showTxt){
       displayValue:showTxt, fontSize:fs, margin:0, textMargin:tm,
       background:bg, lineColor:fg, font:'monospace', textAlign:'center'
     });
-  } catch(e){ console.warn('JsBarcode',e); }
+  } catch(e){ console.error('JsBarcode failed:', e, '— JsBarcode global:', typeof JsBarcode); }
 
   /* Downscale to natW x natH */
   const crisp=document.createElement('canvas');
@@ -677,44 +677,52 @@ let _lastCanvases=[], _lastGroup='', _lastPageDims=[8.5,11];
 async function downloadPDF(){
   if(!_lastCanvases.length){ alert('Generate sheets first.'); return; }
   const btn=$('pdfBtn');
-  btn.textContent='Building PDF…'; btn.style.opacity='0.5';
+  btn.innerHTML='Building PDF\u2026'; btn.style.opacity='0.5';
   $('pdfStatus').textContent='';
   await new Promise(r=>setTimeout(r,30));
   try {
     const [pgWin,pgHin]=_lastPageDims;
-    const {jsPDF}=window.jspdf;
-    const doc=new jsPDF({
-      orientation: pgWin>pgHin?'landscape':'portrait',
-      unit:'in',
-      format:[pgWin,pgHin],
-      compress:true
-    });
-    for(let i=0;i<_lastCanvases.length;i++){
-      if(i>0) doc.addPage([pgWin,pgHin], pgWin>pgHin?'landscape':'portrait');
-      const dataUrl=_lastCanvases[i].toDataURL('image/jpeg',0.97);
-      doc.addImage(dataUrl,'JPEG',0,0,pgWin,pgHin,undefined,'FAST');
-      $('pdfStatus').textContent=`Adding page ${i+1} of ${_lastCanvases.length}…`;
-      await new Promise(r=>setTimeout(r,0));
-    }
     const pdfName=`tickets_grp${_lastGroup}_${_lastCanvases.length}pg.pdf`;
+
     if(window.electronAPI){
-      const pdfDataUrl=doc.output('datauristring');
-      const res=await window.electronAPI.savePdf(pdfDataUrl, pdfName);
+      // Electron path: send JPEG data to main process, which builds PDF natively
+      const jpegs=[];
+      for(let i=0;i<_lastCanvases.length;i++){
+        $('pdfStatus').textContent=`Encoding page ${i+1}/${_lastCanvases.length}\u2026`;
+        await new Promise(r=>setTimeout(r,0));
+        jpegs.push(_lastCanvases[i].toDataURL('image/jpeg',0.92));
+      }
+      $('pdfStatus').textContent='Saving\u2026';
+      const res=await window.electronAPI.savePdf({
+        jpegs, pageWidthIn:pgWin, pageHeightIn:pgHin,
+        canvasW:_lastCanvases[0].width, canvasH:_lastCanvases[0].height
+      }, pdfName);
       if(res.saved){
         $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
         if(res.filePath) window.electronAPI.showInFolder(res.filePath);
-      } else if(res.error){
-        $('pdfStatus').textContent='Save failed: '+res.error;
+      } else {
+        $('pdfStatus').textContent='Save failed: '+(res.error||'cancelled');
       }
     } else {
+      // Browser path: use jsPDF as before
+      const jsPDFCtor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+      if(!jsPDFCtor) throw new Error('jsPDF not loaded');
+      const orient=pgWin>pgHin?'landscape':'portrait';
+      const doc=new jsPDFCtor({orientation:orient,unit:'in',format:[pgWin,pgHin],compress:true});
+      for(let i=0;i<_lastCanvases.length;i++){
+        if(i>0) doc.addPage([pgWin,pgHin],orient);
+        doc.addImage(_lastCanvases[i].toDataURL('image/jpeg',0.92),'JPEG',0,0,pgWin,pgHin,undefined,'FAST');
+        $('pdfStatus').textContent=`Adding page ${i+1}/${_lastCanvases.length}\u2026`;
+        await new Promise(r=>setTimeout(r,0));
+      }
       doc.save(pdfName);
       $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
     }
   } catch(e){
     $('pdfStatus').textContent='PDF error: '+e.message;
-    console.error(e);
+    console.error('downloadPDF error:',e);
   }
-  btn.innerHTML='<span class="dlbtn-ic">↓</span> Download all pages as PDF';
+  btn.innerHTML='<span class="dlbtn-ic">\u2193</span> Download all pages as PDF';
   btn.style.opacity='';
 }
 

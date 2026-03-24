@@ -10,10 +10,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePng: (dataUrl, defaultName) =>
     ipcRenderer.invoke('save-png', { dataUrl, defaultName }),
 
-  // Save a PDF via native save dialog
-  // dataUrl: full data:application/pdf;base64,... string (from jsPDF output('datauristring'))
-  savePdf: (dataUrl, defaultName) =>
-    ipcRenderer.invoke('save-pdf', { dataUrl, defaultName }),
+  // Save a PDF built in the main process from JPEG data URLs.
+  // payload: { jpegs, pageWidthIn, pageHeightIn, canvasW, canvasH }
+  savePdf: (payload, defaultName) =>
+    ipcRenderer.invoke('save-pdf', { payload, defaultName }),
 
   // Reveal a saved file in Finder / Explorer
   showInFolder: (filePath) =>
