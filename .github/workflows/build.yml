@@ -6,12 +6,9 @@ env:
 on:
   push:
     tags:
-      - 'v*'          # triggers on git tags like v1.0.0, v1.2.3
-  workflow_dispatch:  # also allows manual trigger from GitHub UI
+      - 'v*'
+  workflow_dispatch:
 
-# Grant the release job permission to create GitHub Releases.
-# You also need to enable this in your repo:
-#   Settings → Actions → General → Workflow permissions → Read and write
 permissions:
   contents: write
 
@@ -47,7 +44,6 @@ jobs:
       - name: Download vendor libraries
         run: node install.js
 
-      # Linux needs some extra libs for Electron
       - name: Install Linux build deps
         if: runner.os == 'Linux'
         run: |
@@ -74,20 +70,39 @@ jobs:
         if: runner.os == 'Linux'
         run: npm run build:linux
 
-      - name: Upload artifacts
+      # Upload only the final installer/package files — no blockmaps,
+      # no yml manifests, no unpacked folders, no update zips.
+      - name: Upload artifacts (macOS)
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.name }}
+          name: dist-macOS
+          path: dist/*.dmg
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload artifacts (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-Windows
           path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
+            dist/*Setup*.exe
+            dist/*Portable*.exe
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload artifacts (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-Linux
+          path: |
             dist/*.AppImage
             dist/*.deb
           if-no-files-found: warn
           retention-days: 30
 
-  # Optional: create a GitHub Release and attach all files when a tag is pushed
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -108,9 +123,6 @@ jobs:
             --exclude "node_modules/*" \
             --exclude "dist/*" \
             --exclude "src/vendor/*"
-          tar --exclude=".git" --exclude="node_modules" --exclude="dist" \
-            --exclude="src/vendor" \
-            -czf "artifacts/ticket-barcode-generator-${VERSION}-source.tar.gz" .
         shell: bash
 
       - name: Download all build artifacts
