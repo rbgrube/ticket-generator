@@ -18,7 +18,7 @@
   ],
   "author": {
     "name": "Ticket Barcode Generator",
-    "email": "ryan.b.grube@gmail.com"
+    "email": "hello@example.com"
   },
   "license": "MIT",
   "devDependencies": {
@@ -49,7 +49,11 @@
             "arm64"
           ]
         }
-      ]
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "forceCodeSigning": false
     },
     "win": {
       "icon": "build/icon.ico",

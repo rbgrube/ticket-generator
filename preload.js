@@ -5,15 +5,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getVersion: () => ipcRenderer.invoke('get-version'),
 
   // Save a PNG via native save dialog
-  // dataUrl: full data:image/png;base64,... string
-  // defaultName: suggested filename
   savePng: (dataUrl, defaultName) =>
     ipcRenderer.invoke('save-png', { dataUrl, defaultName }),
 
-  // Save a PDF via native save dialog
-  // dataUrl: full data:application/pdf;base64,... string (from jsPDF output('datauristring'))
-  savePdf: (dataUrl, defaultName) =>
-    ipcRenderer.invoke('save-pdf', { dataUrl, defaultName }),
+  // Save a PDF built in the main process from JPEG data
+  savePdf: (payload, defaultName) =>
+    ipcRenderer.invoke('save-pdf', { payload, defaultName }),
+
+  // Save a .ticketproj project file
+  saveTextFile: (text, defaultName) =>
+    ipcRenderer.invoke('save-text-file', { text, defaultName }),
+
+  // Open a .ticketproj project file — returns { content, filePath }
+  openTextFile: () =>
+    ipcRenderer.invoke('open-text-file'),
 
   // Reveal a saved file in Finder / Explorer
   showInFolder: (filePath) =>

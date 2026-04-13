@@ -4,8 +4,34 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Ticket Barcode Generator</title>
-<script src="vendor/jsbarcode.min.js"></script>
-<script src="vendor/jspdf.umd.min.js"></script>
+<script>
+// Load jsPDF — tries local vendor/ first (Electron), falls back to CDN (standalone).
+// JsBarcode is no longer needed — barcode rendering is built-in.
+window.__vendorReady = false;
+window.__vendorCallbacks = [];
+window.__onVendorReady = function(fn){
+  if(window.__vendorReady) fn();
+  else window.__vendorCallbacks.push(fn);
+};
+(function(){
+  function onLoaded(){
+    window.__vendorReady = true;
+    window.__vendorCallbacks.forEach(function(fn){ fn(); });
+    window.__vendorCallbacks = [];
+  }
+  function loadScript(src, onload, onerror){
+    var s = document.createElement('script');
+    s.src = src; s.onload = onload; s.onerror = onerror;
+    document.head.appendChild(s);
+  }
+  loadScript('vendor/jspdf.umd.min.js', onLoaded, function(){
+    loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', onLoaded, function(){
+      console.warn('jsPDF failed to load — PDF export unavailable');
+      onLoaded();
+    });
+  });
+})();
+</script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -134,6 +160,15 @@ hr.div{border:none;border-top:1px solid var(--b1)}
   .side{width:100%;height:auto;position:static;border-right:none;border-bottom:1px solid var(--b1)}
   .main{padding:1.1rem .9rem}
 }
+
+/* ── projects / presets ── */
+.proj-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.proj-select{flex:1;min-width:0}
+.proj-btn{padding:5px 10px;background:var(--surf2);border:1px solid var(--b2);border-radius:var(--r);color:var(--mu);font-family:'Courier New',monospace;font-size:10px;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s}
+.proj-btn:hover{border-color:var(--ac);color:var(--ac)}
+.proj-btn.danger:hover{border-color:var(--err);color:var(--err)}
+.proj-name-row{display:flex;gap:6px;margin-top:6px}
+.proj-name-row input{flex:1}
 </style>
 </head>
 <body>
@@ -198,6 +233,7 @@ hr.div{border:none;border-top:1px solid var(--b1)}
     <label style="margin-top:6px">Background color (RGBA)</label>
     <div class="rgba-widget" id="bgWidget"></div>
 
+
     <div class="fld" style="margin-top:6px">
       <label>Rotation</label>
       <div class="rot-group" id="rotGroup">
@@ -261,6 +297,26 @@ hr.div{border:none;border-top:1px solid var(--b1)}
     <button class="btn-gen" id="genBtn" onclick="generate()" disabled>Generate print sheets</button>
     <div class="prog-wrap" id="progWrap" style="display:none"><div class="prog" id="prog"></div></div>
     <div class="gstatus" id="gstatus">Upload a ticket image to begin</div>
+  </div>
+
+  <hr class="div">
+
+  <!-- Projects -->
+  <div class="step">
+    <div class="sh"><div class="sn" style="background:var(--surf3);color:var(--ac);border:1px solid var(--b3)">&#128193;</div><div class="st">Projects</div></div>
+    <p class="hint">Save all settings + ticket image as a <code style="color:var(--ac)">.ticketproj</code> file. Open on any device in browser or app.</p>
+    <div class="g2" style="margin-top:4px">
+      <button class="proj-btn" onclick="saveProjectFile()" style="border-color:var(--ok);color:var(--ok);padding:8px 4px;font-size:10px">&#8595; Save project</button>
+      <button class="proj-btn" onclick="openProjectFile()" style="padding:8px 4px;font-size:10px">&#8593; Open project</button>
+    </div>
+    <input type="file" id="projFileIn" accept=".ticketproj,application/json" style="display:none">
+    <div style="margin-top:6px">
+      <label style="margin-bottom:3px">Recent projects</label>
+      <select id="projSelect" class="proj-select" onchange="loadRecentProject(this.value)">
+        <option value="">— recent projects —</option>
+      </select>
+    </div>
+    <div class="gstatus" id="projStatus" style="text-align:left;margin-top:4px"></div>
   </div>
 
 </aside>
@@ -376,6 +432,7 @@ function makeRgbaWidget(container, initR, initG, initB, initA, onChange){
 let lpTimer=null;
 function debounceLp(){ clearTimeout(lpTimer); lpTimer=setTimeout(updateLivePreview, 80); }
 
+
 /* ─── init RGBA widgets ─── */
 let fgRgba='rgba(0,0,0,1)', bgRgba='rgba(255,255,255,1)';
 const fgW=makeRgbaWidget($('fgWidget'), 0,0,0,255, v=>{fgRgba=v;debounceLp()});
@@ -393,6 +450,7 @@ document.querySelectorAll('.rot-btn').forEach(btn=>{
 
 /* ─── toggles & inputs ─── */
 $('showTxt').addEventListener('change',debounceLp);
+
 $('pgSz').addEventListener('change',()=>{ $('custPg').style.display=$('pgSz').value==='custom'?'grid':'none'; });
 ['tW','tH','bX','bY','bW','bH'].forEach(id=>$(id).addEventListener('input',debounceLp));
 ['grp','startN','cnt'].forEach(id=>$(id).addEventListener('input',()=>{updateIdPrev();debounceLp()}));
@@ -416,7 +474,7 @@ function loadImg(file){
       $('gstatus').textContent='Ready'; $('gstatus').className='gstatus ok';
       $('emptyState').style.display='none';
       $('lpPanel').style.display='block';
-      updateLivePreview();
+      window.__onVendorReady(function(){ updateLivePreview(); });
     };
     img.src=ev.target.result;
   };
@@ -430,62 +488,157 @@ function updateIdPrev(){
   $('lpId').textContent=previewId();
 }
 
-/* ─── Build the barcode at EXACT pixel size, filling the box ─── */
+
+
+
+
+/* ─── CODE128B encoder — draws every bar pixel directly ─────────────── */
+// Encodes text as CODE128B, returns array of 0/1 module values
+function code128Encode(text){
+  // Code 128 symbol patterns (11 bits each, 1=bar 0=space)
+  const PATTERNS=[
+    [2,1,2,2,2,2],[2,2,2,1,2,2],[2,2,2,2,2,1],[1,2,1,2,2,3],
+    [1,2,1,3,2,2],[1,3,1,2,2,2],[1,2,2,2,1,3],[1,2,2,3,1,2],
+    [1,3,2,2,1,2],[2,2,1,2,1,3],[2,2,1,3,1,2],[2,3,1,2,1,2],
+    [1,1,2,2,3,2],[1,2,2,1,3,2],[1,2,2,2,3,1],[1,1,3,2,2,2],
+    [1,2,3,1,2,2],[1,2,3,2,2,1],[2,2,3,2,1,1],[2,2,1,1,3,2],
+    [2,2,1,2,3,1],[2,1,3,2,1,2],[2,2,3,1,1,2],[3,1,2,1,3,1],
+    [3,1,1,2,2,2],[3,2,1,1,2,2],[3,2,1,2,2,1],[3,1,2,2,1,2],
+    [3,2,2,1,1,2],[3,2,2,2,1,1],[2,1,2,1,2,3],[2,1,2,3,2,1],
+    [2,3,2,1,2,1],[1,1,1,3,2,3],[1,3,1,1,2,3],[1,3,1,3,2,1],
+    [1,1,2,3,1,3],[1,3,2,1,1,3],[1,3,2,3,1,1],[2,1,1,3,1,3],
+    [2,3,1,1,1,3],[2,3,1,3,1,1],[1,1,2,1,3,3],[1,1,2,3,3,1],
+    [1,3,2,1,3,1],[1,1,3,1,2,3],[1,1,3,3,2,1],[1,3,3,1,2,1],
+    [3,1,3,1,2,1],[2,1,1,3,3,1],[2,3,1,1,3,1],[2,1,3,1,1,3],
+    [2,1,3,3,1,1],[2,1,3,1,3,1],[3,1,1,1,2,3],[3,1,1,3,2,1],
+    [3,3,1,1,2,1],[3,1,2,1,1,3],[3,1,2,3,1,1],[3,3,2,1,1,1],
+    [3,1,4,1,1,1],[2,2,1,4,1,1],[4,3,1,1,1,1],[1,1,1,2,2,4],
+    [1,1,1,4,2,2],[1,2,1,1,2,4],[1,2,1,4,2,1],[1,4,1,1,2,2],
+    [1,4,1,2,2,1],[1,1,2,2,1,4],[1,1,2,4,1,2],[1,2,2,1,1,4],
+    [1,2,2,4,1,1],[1,4,2,1,1,2],[1,4,2,2,1,1],[2,4,1,2,1,1],
+    [2,2,1,1,1,4],[4,1,3,1,1,1],[2,4,1,1,1,2],[1,3,4,1,1,1],
+    [1,1,1,2,4,2],[1,2,1,1,4,2],[1,2,1,2,4,1],[1,1,4,2,1,2],
+    [1,2,4,1,1,2],[1,2,4,2,1,1],[4,1,1,2,1,2],[4,2,1,1,1,2],
+    [4,2,1,2,1,1],[2,1,2,1,4,1],[2,1,4,1,2,1],[4,1,2,1,2,1],
+    [1,1,1,1,4,3],[1,1,1,3,4,1],[1,3,1,1,4,1],[1,1,4,1,1,3],
+    [1,1,4,3,1,1],[4,1,1,1,1,3],[4,1,1,3,1,1],[1,1,3,1,4,1],
+    [1,1,4,1,3,1],[3,1,1,1,4,1],[4,1,1,1,3,1],[2,1,1,4,1,2],
+    [2,1,1,2,1,4],[2,1,1,2,3,2],[2,3,3,1,1,1,2] // stop
+  ];
+  // START B = symbol 104, STOP = symbol 106
+  const START_B=104, STOP=106;
+
+  // Build symbol list
+  const symbols=[START_B];
+  let checksum=START_B;
+  for(let i=0;i<text.length;i++){
+    const c=text.charCodeAt(i)-32; // CODE128B: ASCII 32..126 → values 0..94
+    symbols.push(c);
+    checksum+=(i+1)*c;
+  }
+  symbols.push(checksum%103); // check symbol
+  symbols.push(STOP);
+
+  // Expand symbols into module array (1=bar, 0=space)
+  const modules=[];
+  for(let si=0;si<symbols.length;si++){
+    const pat=PATTERNS[symbols[si]];
+    let isBar=(si===symbols.length-1)?true:true; // always start with bar
+    for(let pi=0;pi<pat.length;pi++){
+      for(let w=0;w<pat[pi];w++) modules.push(isBar?1:0);
+      isBar=!isBar;
+    }
+  }
+  return modules;
+}
+
 function makeBarcodeCanvas(text, wPx, hPx, fg, bg, deg, showTxt){
-  /* For rotated barcodes, swap natural dims so the barcode renders horizontal
-     then gets rotated into the wPx x hPx box */
   const swapped=(deg===90||deg===270);
   const natW=swapped?hPx:wPx;
   const natH=swapped?wPx:hPx;
 
-  /* Render at 3x internally for crisp bars */
-  const SC=3;
-  const rW=natW*SC, rH=natH*SC;
+  // Convert rgba()/hex color to {hex, alpha} — reads RGB directly from string
+  // to avoid canvas compositing turning transparent colors to black
+  function parseColor(color){
+    const m=color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if(m){
+      const r=parseInt(m[1]),g=parseInt(m[2]),b=parseInt(m[3]);
+      const a=m[4]!=null?Math.round(parseFloat(m[4])*255):255;
+      const hex='#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
+      return {hex, alpha:a};
+    }
+    // Hex color fallback
+    const hex=color.startsWith('#')?color:'#000000';
+    return {hex, alpha:255};
+  }
+  const fgParsed=parseColor(fg), bgParsed=parseColor(bg);
+  const fgHex=fgParsed.hex;
+  const bgHex=bgParsed.hex;
+  const bgAlpha=bgParsed.alpha/255; // 0=transparent, 1=fully opaque
 
-  const modules=estimateCode128Modules(text);
-  const barW=Math.max(1, rW/modules);
+  // Get module bit array from CODE128B encoder
+  const mods=code128Encode(text);
+  const nMods=mods.length;
+  const quiet=10;
+  const totalMods=nMods+quiet*2;
+  const allMods=Array(quiet).fill(0).concat(mods).concat(Array(quiet).fill(0));
 
-  /* Font proportional to height; never below 14 at render scale */
-  const fs=showTxt ? Math.max(14, Math.round(rH*0.15)) : 0;
-  const tm=showTxt ? 2 : 0;
-  const barH=showTxt ? Math.max(10, rH - fs - tm - 4) : rH - 4;
+  // Text area height (drawn separately so it's never distorted)
+  const fs=showTxt?Math.max(10,Math.round(natH*0.15)):0;
+  const textAreaH=showTxt?fs+4:0;
+  const barAreaH=natH-textAreaH;
 
-  const probe=document.createElement('canvas');
-  probe.width=rW; probe.height=rH;
-  try {
-    JsBarcode(probe, text, {
-      format:'CODE128', width:barW, height:barH,
-      displayValue:showTxt, fontSize:fs, margin:0, textMargin:tm,
-      background:bg, lineColor:fg, font:'monospace', textAlign:'center'
-    });
-  } catch(e){ console.warn('JsBarcode',e); }
-
-  /* Downscale to natW x natH */
-  const crisp=document.createElement('canvas');
-  crisp.width=natW; crisp.height=natH;
-  const cx=crisp.getContext('2d');
-  cx.imageSmoothingEnabled=true; cx.imageSmoothingQuality='high';
-  cx.fillStyle=bg; cx.fillRect(0,0,natW,natH);
-  cx.drawImage(probe,0,0,natW,natH);
-
-  if(deg===0) return crisp;
-
-  /* Rotate crisp into the final wPx x hPx canvas */
+  // Build output canvas at exact natW × natH
   const out=document.createElement('canvas');
-  out.width=wPx; out.height=hPx;
-  const oc=out.getContext('2d');
-  oc.imageSmoothingEnabled=true; oc.imageSmoothingQuality='high';
-  oc.fillStyle=bg; oc.fillRect(0,0,wPx,hPx);
-  oc.translate(wPx/2, hPx/2);
-  oc.rotate(deg*Math.PI/180);
-  oc.drawImage(crisp, -natW/2, -natH/2);
-  return out;
+  out.width=natW; out.height=natH;
+  const ctx=out.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+
+  // Fill background at the specified alpha — canvas starts transparent,
+  // so alpha=0 means background is fully transparent (ticket shows through)
+  if(bgAlpha>0){
+    ctx.globalAlpha=bgAlpha;
+    ctx.fillStyle=bgHex;
+    ctx.fillRect(0,0,natW,natH);
+    ctx.globalAlpha=1;
+  }
+
+  // Bresenham bar placement — bars always at full opacity
+  ctx.fillStyle=fgHex;
+  for(let i=0;i<totalMods;i++){
+    const x0=Math.round(natW*i/totalMods);
+    const x1=Math.round(natW*(i+1)/totalMods);
+    if(allMods[i]===1) ctx.fillRect(x0, 0, x1-x0, barAreaH);
+  }
+
+  // Draw text at correct native font size
+  if(showTxt&&fs>0){
+    ctx.fillStyle=fgHex;
+    ctx.font=`${fs}px monospace`;
+    ctx.textAlign='center';
+    ctx.textBaseline='top';
+    ctx.fillText(text, natW/2, barAreaH+2, natW-4);
+  }
+
+  if(deg===0) return out;
+
+  // Rotate into wPx×hPx — no smoothing, preserve transparency
+  const rot=document.createElement('canvas');
+  rot.width=wPx; rot.height=hPx;
+  const rc=rot.getContext('2d');
+  rc.imageSmoothingEnabled=false;
+  if(bgAlpha>0){
+    rc.globalAlpha=bgAlpha;
+    rc.fillStyle=bgHex;
+    rc.fillRect(0,0,wPx,hPx);
+    rc.globalAlpha=1;
+  }
+  rc.translate(wPx/2,hPx/2);
+  rc.rotate(deg*Math.PI/180);
+  rc.drawImage(out,-natW/2,-natH/2);
+  return rot;
 }
 
-/* Estimate CODE128B module count */
-function estimateCode128Modules(text){
-  return 11 + text.length*11 + 11 + 13;
-}
 
 /* ─── Live preview ─── */
 function updateLivePreview(){
@@ -534,9 +687,11 @@ function updateLivePreview(){
      then draw it scaled down into the preview box. */
   const bcOutW=in2px(bwP), bcOutH=in2px(bhP);
   const bc=makeBarcodeCanvas(id, bcOutW, bcOutH, fgRgba, bgRgba, barcodeDeg, showTxt);
+  ctx.imageSmoothingEnabled=false;
   ctx.drawImage(bc, bxPx, byPx, bwPx, bhPx);
+  ctx.imageSmoothingEnabled=true;
 
-  /* Dashed outline */
+    /* Dashed outline */
   ctx.save();
   ctx.strokeStyle='rgba(232,201,122,0.85)';
   ctx.lineWidth=1.5;
@@ -613,11 +768,13 @@ async function generate(){
       for(let c=0;c<cols&&idx<count;c++){
         const tx=mgnPx+c*(tWpx+gutHpx), ty=mgnPx+r2*(tHpx+gutVpx);
         /* Draw ticket image at full 300 DPI resolution */
+        ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high';
         ctx.drawImage(ticketImg, tx, ty, tWpx, tHpx);
         const id=`${group} ${padN(startNum+idx)}`;
-        /* Barcode rendered natively at the exact output pixel size — no upscaling */
         const bc=makeBarcodeCanvas(id, bwPx, bhPx, fgRgba, bgRgba, barcodeDeg, showTxt);
-        ctx.drawImage(bc, tx+bxPx, ty+byPx, bwPx, bhPx);
+        ctx.imageSmoothingEnabled=false;
+        ctx.drawImage(bc, tx+bxPx, ty+byPx, bc.width, bc.height);
+        ctx.imageSmoothingEnabled=true;
         idx++;
       }
     }
@@ -677,49 +834,229 @@ let _lastCanvases=[], _lastGroup='', _lastPageDims=[8.5,11];
 async function downloadPDF(){
   if(!_lastCanvases.length){ alert('Generate sheets first.'); return; }
   const btn=$('pdfBtn');
-  btn.textContent='Building PDF…'; btn.style.opacity='0.5';
+  btn.innerHTML='Building PDF\u2026'; btn.style.opacity='0.5';
   $('pdfStatus').textContent='';
   await new Promise(r=>setTimeout(r,30));
   try {
     const [pgWin,pgHin]=_lastPageDims;
-    const {jsPDF}=window.jspdf;
-    const doc=new jsPDF({
-      orientation: pgWin>pgHin?'landscape':'portrait',
-      unit:'in',
-      format:[pgWin,pgHin],
-      compress:true
-    });
-    for(let i=0;i<_lastCanvases.length;i++){
-      if(i>0) doc.addPage([pgWin,pgHin], pgWin>pgHin?'landscape':'portrait');
-      const dataUrl=_lastCanvases[i].toDataURL('image/jpeg',0.97);
-      doc.addImage(dataUrl,'JPEG',0,0,pgWin,pgHin,undefined,'FAST');
-      $('pdfStatus').textContent=`Adding page ${i+1} of ${_lastCanvases.length}…`;
-      await new Promise(r=>setTimeout(r,0));
-    }
     const pdfName=`tickets_grp${_lastGroup}_${_lastCanvases.length}pg.pdf`;
+
     if(window.electronAPI){
-      const pdfDataUrl=doc.output('datauristring');
-      const res=await window.electronAPI.savePdf(pdfDataUrl, pdfName);
+      // Electron path: send JPEG data to main process, which builds PDF natively
+      const jpegs=[];
+      for(let i=0;i<_lastCanvases.length;i++){
+        $('pdfStatus').textContent=`Encoding page ${i+1}/${_lastCanvases.length}\u2026`;
+        await new Promise(r=>setTimeout(r,0));
+        jpegs.push(_lastCanvases[i].toDataURL('image/jpeg',0.92));
+      }
+      $('pdfStatus').textContent='Saving\u2026';
+      const res=await window.electronAPI.savePdf({
+        jpegs, pageWidthIn:pgWin, pageHeightIn:pgHin,
+        canvasW:_lastCanvases[0].width, canvasH:_lastCanvases[0].height
+      }, pdfName);
       if(res.saved){
         $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
         if(res.filePath) window.electronAPI.showInFolder(res.filePath);
-      } else if(res.error){
-        $('pdfStatus').textContent='Save failed: '+res.error;
+      } else {
+        $('pdfStatus').textContent='Save failed: '+(res.error||'cancelled');
       }
     } else {
+      // Browser path: use jsPDF as before
+      const jsPDFCtor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+      if(!jsPDFCtor) throw new Error('jsPDF not loaded');
+      const orient=pgWin>pgHin?'landscape':'portrait';
+      const doc=new jsPDFCtor({orientation:orient,unit:'in',format:[pgWin,pgHin],compress:true});
+      for(let i=0;i<_lastCanvases.length;i++){
+        if(i>0) doc.addPage([pgWin,pgHin],orient);
+        doc.addImage(_lastCanvases[i].toDataURL('image/jpeg',0.92),'JPEG',0,0,pgWin,pgHin,undefined,'FAST');
+        $('pdfStatus').textContent=`Adding page ${i+1}/${_lastCanvases.length}\u2026`;
+        await new Promise(r=>setTimeout(r,0));
+      }
       doc.save(pdfName);
       $('pdfStatus').textContent=`PDF saved \u2014 ${_lastCanvases.length} page${_lastCanvases.length>1?'s':''}.`;
     }
   } catch(e){
     $('pdfStatus').textContent='PDF error: '+e.message;
-    console.error(e);
+    console.error('downloadPDF error:',e);
   }
-  btn.innerHTML='<span class="dlbtn-ic">↓</span> Download all pages as PDF';
+  btn.innerHTML='<span class="dlbtn-ic">\u2193</span> Download all pages as PDF';
   btn.style.opacity='';
 }
 
+/* ─── Projects — .ticketproj file format ─── */
+// A .ticketproj file is plain JSON containing all settings + ticket image
+// as a base64 data URL. Works identically in Electron and browser.
+// Recent projects list stored in localStorage for quick re-open.
+
+const RECENT_KEY = 'ticketgen_recent'; // stores [{name, snapshot}] (no image — too large)
+
+function settingsSnapshot(includeName){
+  return {
+    _version: 1,
+    name: includeName || 'project',
+    tW:$('tW').value, tH:$('tH').value,
+    bX:$('bX').value, bY:$('bY').value, bW:$('bW').value, bH:$('bH').value,
+    fgRgba, bgRgba,
+    barcodeDeg,
+    showTxt:$('showTxt').checked,
+    grp:$('grp').value, startN:$('startN').value, cnt:$('cnt').value,
+    pgSz:$('pgSz').value, mgn:$('mgn').value,
+    pgW:$('pgW').value, pgH:$('pgH').value,
+    gutH:$('gutH').value, gutV:$('gutV').value,
+    ticketImgDataUrl: ticketImg ? ticketImg.src : null
+  };
+}
+
+function applySnapshot(s){
+  const set = (id,v) => { if(v!=null){ const el=$(id); if(el) el.value=v; } };
+  set('tW',s.tW); set('tH',s.tH);
+  set('bX',s.bX); set('bY',s.bY); set('bW',s.bW); set('bH',s.bH);
+  set('grp',s.grp); set('startN',s.startN); set('cnt',s.cnt);
+  set('pgSz',s.pgSz); set('mgn',s.mgn);
+  set('pgW',s.pgW); set('pgH',s.pgH);
+  set('gutH',s.gutH); set('gutV',s.gutV);
+  if(s.pgSz==='custom') $('custPg').style.display='grid';
+  if(s.showTxt!=null) $('showTxt').checked=s.showTxt;
+  if(s.barcodeDeg!=null){
+    barcodeDeg=s.barcodeDeg;
+    document.querySelectorAll('.rot-btn').forEach(b=>
+      b.classList.toggle('active', parseInt(b.dataset.deg)===barcodeDeg));
+  }
+  if(s.fgRgba){ fgRgba=s.fgRgba; _setWidgetFromRgba('fgWidget',s.fgRgba); }
+  if(s.bgRgba){ bgRgba=s.bgRgba; _setWidgetFromRgba('bgWidget',s.bgRgba); }
+  if(s.ticketImgDataUrl){
+    const img=new Image();
+    img.onload=()=>{
+      ticketImg=img;
+      $('dropLbl').innerHTML='<strong style="color:var(--ok)">&#10003; Loaded from project</strong><br><span style="color:var(--mu)">'+
+        (s.name||'project')+'</span>';
+      $('dropZone').classList.add('has');
+      $('genBtn').disabled=false;
+      $('gstatus').textContent='Ready'; $('gstatus').className='gstatus ok';
+      $('emptyState').style.display='none';
+      $('lpPanel').style.display='block';
+      window.__onVendorReady(()=>updateLivePreview());
+    };
+    img.src=s.ticketImgDataUrl;
+  }
+  updateIdPrev();
+  debounceLp();
+}
+
+function _setWidgetFromRgba(widgetId, rgbaStr){
+  const m=rgbaStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+  if(!m) return;
+  const r=parseInt(m[1]),g=parseInt(m[2]),b=parseInt(m[3]);
+  const a=m[4]!=null?Math.round(parseFloat(m[4])*255):255;
+  const p=widgetId, set=(id,v)=>{const el=$(id);if(el)el.value=v;};
+  set(p+'_r',r);set(p+'_rn',r);set(p+'_g',g);set(p+'_gn',g);
+  set(p+'_b',b);set(p+'_bn',b);set(p+'_a',a);set(p+'_an',a);
+  set(p+'_apct',Math.round(a/255*100));
+  const hex='#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
+  set(p+'_hex',hex);set(p+'_cp',hex);
+  const sc=$(p+'_sc'); if(sc) sc.style.background=rgbaStr;
+}
+
+// ── Recent list (settings only, no image — keeps localStorage small) ────────
+function getRecent(){
+  try{ return JSON.parse(localStorage.getItem(RECENT_KEY)||'[]'); }
+  catch(e){ return []; }
+}
+function addRecent(name, snapshot){
+  const snap=Object.assign({},snapshot);
+  snap.ticketImgDataUrl=null; // don't store image in recent list
+  let rec=getRecent().filter(r=>r.name!==name);
+  rec.unshift({name, snapshot:snap});
+  rec=rec.slice(0,10);
+  try{ localStorage.setItem(RECENT_KEY, JSON.stringify(rec)); }catch(e){}
+  refreshRecent(name);
+}
+function refreshRecent(selectVal){
+  const sel=$('projSelect');
+  sel.innerHTML='<option value="">— recent projects —</option>';
+  getRecent().forEach(r=>{
+    const o=document.createElement('option');
+    o.value=r.name; o.textContent=r.name;
+    if(r.name===selectVal) o.selected=true;
+    sel.appendChild(o);
+  });
+}
+function loadRecentProject(name){
+  if(!name) return;
+  const rec=getRecent().find(r=>r.name===name);
+  if(!rec) return;
+  // Load settings only (no image — user needs to open the .ticketproj file for that)
+  applySnapshot(rec.snapshot);
+  $('projStatus').textContent='Settings restored. Re-open the .ticketproj file to restore the ticket image.';
+  $('projStatus').style.color='var(--mu)';
+}
+
+// ── Save project as .ticketproj file ────────────────────────────────────────
+async function saveProjectFile(){
+  const name = prompt('Project name:', 'my-tickets') || 'my-tickets';
+  const snap = settingsSnapshot(name);
+  const json = JSON.stringify(snap, null, 2);
+  const fname = name.replace(/[^a-z0-9_-]/gi,'_') + '.ticketproj';
+
+  if(window.electronAPI){
+    // Electron: native Save As dialog
+    const res = await window.electronAPI.saveTextFile(json, fname);
+    if(res.saved){
+      addRecent(name, snap);
+      $('projStatus').textContent = 'Saved: ' + (res.filePath||fname);
+      $('projStatus').style.color = 'var(--ok)';
+    }
+  } else {
+    // Browser: trigger download
+    const blob = new Blob([json], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href=url; a.download=fname; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 3000);
+    addRecent(name, snap);
+    $('projStatus').textContent = 'Downloaded: ' + fname;
+    $('projStatus').style.color = 'var(--ok)';
+  }
+}
+
+// ── Open .ticketproj file ────────────────────────────────────────────────────
+async function openProjectFile(){
+  if(window.electronAPI){
+    // Electron: native Open dialog
+    const res = await window.electronAPI.openTextFile();
+    if(res.content){
+      _loadProjectJSON(res.content);
+    }
+  } else {
+    // Browser: file input
+    $('projFileIn').click();
+  }
+}
+
+$('projFileIn').addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const reader=new FileReader();
+  reader.onload=ev=>_loadProjectJSON(ev.target.result);
+  reader.readAsText(f);
+  e.target.value=''; // reset so same file can be re-opened
+});
+
+function _loadProjectJSON(text){
+  try{
+    const s=JSON.parse(text);
+    if(!s||s._version!==1) throw new Error('Not a valid .ticketproj file');
+    applySnapshot(s);
+    addRecent(s.name||'project', s);
+    $('projStatus').textContent='Loaded: '+(s.name||'project');
+    $('projStatus').style.color='var(--ok)';
+  } catch(e){
+    $('projStatus').textContent='Error: '+e.message;
+    $('projStatus').style.color='var(--err)';
+  }
+}
+
 /* ─── init ─── */
-updateIdPrev();
+window.__onVendorReady(function(){ updateIdPrev(); refreshRecent(''); });
 </script>
 
 <script>
